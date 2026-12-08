@@ -1,0 +1,7 @@
+dumps/
+logs/
+*.zip
+*.apk
+platform-tools/
+__pycache__/
+.DS_Store
