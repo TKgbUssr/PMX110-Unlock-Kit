@@ -283,17 +283,17 @@ unlock_chain.bat -SkipModulePatch :: 用预置的 *_newkey.ko 模块
 >    需用户自行配置，与本工具无关。
 > 4. 使用本工具即表示你已阅读并同意上述条款，风险自负。
 
-## 脚本内置的自动化/提示（2026-12-08 更新）
+## 脚本内置的自动化/提示（2026-12-16 更新，v1.3）
 
 1. **开头横幅**：作者、致谢、数据丢失警告、免责声明；
-2. **强制确认**：必须手动输入中文「我方确认语句（见脚本提示）」才会继续（ll/oracle/write 阶段）；
-3. **自动安装 KozRoot**：启动时检查 com.KozOnekey，未安装则自动在 Downloads 下查找
-   *KozRoot*.apk 并 db install（可用 -ApkPath 指定、-SkipApkInstall 跳过）；
-4. **两次 Root 提示**：需要 root 的阶段（首次提取 key / 诱饵重启后写状态）都会提示：
-   ① KozRoot 一键临时 Root；② KernelSU 里切换一次 ADB Root 开关以激活电脑端 su；
-5. **换设备缓存自动清理**：按设备序列号绑定缓存，换机器自动把旧 unlock_work 移到
+2. **强制确认**：必须完整输入中文确认语句才会继续（解锁 all/oracle/write、回锁 all/relock）；
+3. **自动注入临时 Root**：需要 root 的阶段自动调用 pcroot_chain（17.0.1.x）或 pcroot301_chain（17.0.2.301）；
+   不安装 KozRoot App、不需要无线调试配对；如需手动准备 root 可用 -NoAutoRoot 关闭自动注入；
+4. **换设备缓存自动清理**：按设备序列号绑定缓存，换机器自动把旧 unlock_work 移到
    .old.<时间戳> 并重新开始（也可 -ForceNewDevice 强制清空重跑）；
-6. **重启前强提示**：手机会连续重启两次并进入恢复模式，必须手动格式化 data，
-   全部数据将丢失（不可恢复）。
+5. **重启前强提示**：手机会连续重启两次并进入恢复模式，必须手动格式化 data，
+   全部数据将丢失（不可恢复）；
+6. **载荷校验 + 回锁声明**：payload\SHA256SUMS.txt 每次运行自动校验；回锁需输入完整中文声明句
+   （自行恢复原版镜像/还原修补状态），工具不做镜像校验。
 
-新增参数：-ApkPath <路径>、-SkipApkInstall、-ForceNewDevice、-WaitRootSec <秒>。
+新增参数：-NoAutoRoot、-ForceNewDevice、-WaitRootSec <秒>、-Serial <序列号>；回锁另有 -Yes。
