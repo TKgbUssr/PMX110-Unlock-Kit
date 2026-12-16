@@ -1,7 +1,7 @@
 ﻿========================================================================
   PMX110 Bootloader 解锁工具箱（PMX110-Unlock-Kit）
   支持机型：OPPO Find X10 Pro Max / PMX110 / MT6995 / ColorOS 17
-  工具箱版本：v1.2.1（2026-12-11）
+  工具箱版本：v1.3（2026-12-16）
   支持系统版本（均已在 PMX110 真机实测通过）：
     * 完整解锁 + 回锁：ColorOS 17.0.1.204、ColorOS 17.0.2.301
     * PC 临时 Root：17.0.1.x（ab16353812 / ab15926176）、17.0.2.301（ab16881216）
@@ -36,9 +36,15 @@
     ufs_swp3_nover.ko                        UFS 写保护(SWP)配置模块
     ufs_rec3_nover.ko                        RPMB region1 自定义记录写入模块
     ufs_*_newkey.ko                          预置 key 版模块（-SkipModulePatch 时用）
-  apk\                                       PC Root 载荷来源（仅解包取资源，不会被安装）
-    (旧内核支持）KozRoot-v1.99.6.5-1991chain-final.apk   98260 链载荷（kernel ab<16881216）
-    KozRoot301-v0.1.5d78.apk                             kozchain 链载荷（17.0.2.301 系列，kernel ab>=16881216）
+  payload\                                   PC Root 载荷（从 KozRoot APK 解出，不再附带整包 APK）★v1.3
+    98\                                      98260 链路资产：veil / pc98260(-new) / exec_helper /
+                                             root_stage_m6.sh / repair_worker.sh / koz_loader /
+                                             exploit_direct(-new)
+    cve99491\kozchain                        301 kozchain 链路载荷
+    ksu-base-ksu(-new).ko / ksud-ksu / ksuinit-ksu / root_stage_ksu.sh
+                                             官方 KernelSU 的 98260 管理器套件
+    managers\manager-ksu.apk                 官方 KernelSU 管理器 APK
+    SHA256SUMS.txt                           载荷 SHA256 清单（每次运行自动校验）
   docs\                                      原理/流程/成功记录/分析文档
   logs\                                      运行日志目录（自动创建）
   dumps\                                     运行缓存/备份目录（自动创建）
@@ -82,6 +88,7 @@
   unlock_chain.bat -Phase oracle        只做 SEJ 预言机
   unlock_chain.bat -Phase write         只写入三条解锁状态
   unlock_chain.bat -NoAutoRoot          不自动注入 root（自行准备 root）
+  pcroot_*.bat -ApkPath <APK>           从 KozRoot APK 解包 payload 未包含的其它管理器
   unlock_chain.bat -RpmbKey <64hex>     直接提供 RPMB key
   unlock_chain.bat -SkipModulePatch     使用预置 *_newkey.ko 模块
   unlock_chain.bat -WaitRootSec <秒>    等待 root 超时时间（默认 1800）
@@ -95,8 +102,9 @@
    * ab15926176 / ab16353812（17.0.1.x）→ pcroot_chain（复刻 KozRoot 98260 链路）
    * ab16881216（17.0.2.301）→ pcroot301_chain（复刻 kozchain 链路）
    * 内核不在以上范围：自动注入会失败并提示，不会误写状态。
- - 两个 KozRoot APK 仅作为 PC 脚本的载荷来源（解包 veil/pc98260/kozchain/ksu 模块/ksud/管理器），不会被安装；
-   请勿手动安装它们来替代 PC 注入。
+ - payload\ 是 PC 脚本的载荷来源（veil/pc98260/kozchain/ksu 模块/ksud/管理器），不是用来安装的 App。
+ - 精简包默认只带官方 KernelSU 管理器；如需 ksunext / sukisu / fina / yuki / baka，
+   请用 -ApkPath 指向对应 KozRoot APK（脚本会回退从 APK 解包缺失的载荷）。
  - 可用 -KernelOverride <内核字符串> 强制指定内核判定（调试用）。
 
 【前提与限制】
@@ -127,6 +135,13 @@
  - 如果你想改用系统里的 adb：删除或改名 platform-tools 目录，或用参数 -Adb 指定 adb 路径。
 
 【更新记录】
+ v1.3（2026-12-16）
+  - 载荷精简：移除整包 KozRoot APK（246.8MB → 约 54MB），只带实际用到的 payload 载荷；
+  - 新增 payload\SHA256SUMS.txt，每次运行自动校验载荷完整性，损坏会明确报错；
+  - 仍支持 -ApkPath：如需 payload 未带的其它管理器，可从 KozRoot APK 回退解包；
+  - 旧内核链（pcroot_chain）同样加入"等开机稳定"（boot_completed + 负载下降）后执行；
+  - 回锁前要求输入完整中文声明句（自行恢复原版镜像/还原修补状态），不做镜像校验；
+  - 清理旧 App 流程残留函数/参数。
  v1.2.1（2026-12-11）
   - 修复：旧内核自动注入 root 时向 pcroot_chain 误传 -MaxStage chain 导致参数校验报错；
     现在旧内核自动传 -MaxStage all，301 传 chain；pcroot_chain 也兼容 chain（等价 all）；

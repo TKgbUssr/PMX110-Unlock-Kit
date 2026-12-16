@@ -323,7 +323,7 @@ function Phase-Prep {
     $prop = Get-Prop "ro.build.display.id"
     Log ("设备: " + $prop + "  flash.locked=" + (Get-Prop "ro.boot.flash.locked") + "  verifiedbootstate=" + (Get-Prop "ro.boot.verifiedbootstate"))
     if ($prop -notmatch "17\.0\.(1\.204|2\.301)") { Warn ("固件不是 17.0.1.204 / 17.0.2.301（当前: " + $prop + "），模块/偏移可能不匹配，请确认") }
-    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> 注入临时 root（或 KozRoot App），再重新运行本脚本" }
+    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> 注入临时 root，再重新运行本脚本" }
 
     $null = Ensure-Pushed (Join-Path $BuildDir "rpmb_test.exe") "/data/local/tmp/rpmb_test"
     $null = AdbShell "chmod 755 /data/local/tmp/rpmb_test"
@@ -413,7 +413,7 @@ function Phase-Backup {
 # ---------- Phase C ----------
 function Phase-Relock {
     Log "Phase C: 写回锁定 seccfg → 重启（LK 会自动写 boot-info lock=1）"
-    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> -MaxStage chain 注入临时 root（或 KozRoot App），再重新运行本脚本" }
+    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> -MaxStage chain 注入临时 root，再重新运行本脚本" }
 
     # 若已经锁定则跳过
     if ((Get-Prop "ro.boot.flash.locked") -eq "1" -and (Get-Prop "ro.boot.verifiedbootstate") -eq "green") {
@@ -562,11 +562,14 @@ function Phase-Verify {
 Log ("工作目录: " + $WorkDir)
 Log ("阶段: " + $Phase)
 if (($Phase -eq "all" -or $Phase -eq "relock") -and -not $Yes) {
+    $sentence = "我已知回锁前需自行恢复原版镜像并还原修补状态（如有），回锁需格式化 data 且数据全部丢失。同意免责，自愿回锁。"
     Write-Host ""
-    Write-Host "【确认】本操作会把 bootloader 回锁，并要求格式化 data（手机内全部数据将丢失）。" -ForegroundColor Yellow
-    Write-Host "如确认回锁，请输入 yes 后回车（其他输入取消）：" -NoNewline
+    Write-Host "【重要】如曾刷入永久 root 或修改过 vbmeta/镜像，请先自行刷回原版并还原修补状态；本工具不做镜像校验。" -ForegroundColor Yellow
+    Write-Host "如确认继续，请完整输入以下中文语句后回车；输入不一致将退出。" -ForegroundColor Yellow
+    Write-Host ("  " + $sentence) -ForegroundColor Cyan
+    Write-Host "请输入: " -NoNewline
     $ans = Read-Host
-    if ($ans -notmatch "^(?i)yes$") { Warn "未输入 yes，已取消回锁"; exit 1 }
+    if ($ans.Trim() -ne $sentence) { Warn "输入不一致，已取消回锁"; exit 1 }
     Ok "已确认，开始回锁"
 }
 try {

@@ -180,37 +180,75 @@ Log "等待系统完全开机就绪（boot_completed + bootanim stopped）..."
 if (-not (Wait-BootReady 300)) { Fail "等待开机就绪超时（请确认手机已停在桌面/无优化）" }
 Ok "系统已就绪"
 
-# ---------- 2. 找 APK ----------
-if ($ApkPath -eq "") {
-    foreach ($dir in @((Join-Path $ScriptDir "apk"), $ScriptDir, (Join-Path $env:USERPROFILE "Downloads"))) {
-        if (-not (Test-Path $dir)) { continue }
-        $c = @(Get-ChildItem -Path $dir -Filter "KozRoot301-*.apk" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-        if ($c.Count -gt 0) { $ApkPath = $c[0].FullName; break }
-    }
-}
-if (-not $ApkPath -or -not (Test-Path $ApkPath)) { Fail "找不到 KozRoot301 APK（用 -ApkPath 指定）" }
-Log ("使用 APK: " + $ApkPath)
-
-# ---------- 3. 解包 ----------
+# ---------- 2. 载荷来源（payload 优先；缺失时回退 APK） ----------
+$want = @{ "cve99491/kozchain" = $true; ("managers/" + $mgr.Apk) = $true }
 $extract = Join-Path $WorkDir "assets"
 if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $extract | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [System.IO.Compression.ZipFile]::OpenRead($ApkPath)
-try {
-    $want = @{ "cve99491/kozchain" = $true; ("managers/" + $mgr.Apk) = $true }
-    foreach ($entry in $zip.Entries) {
-        $key = $entry.FullName
-        if ($key.StartsWith("assets/")) { $key = $key.Substring(7) }
-        if (-not $want.ContainsKey($key)) { continue }
-        $outPath = Join-Path $extract ($key -replace "/", "\")
-        $parent = Split-Path $outPath -Parent
-        if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)
-        $want.Remove($key)
+
+$payloadDir = Join-Path $ScriptDir "payload"
+if (Test-Path $payloadDir) {
+    $sumFile = Join-Path $payloadDir "SHA256SUMS.txt"
+    if (Test-Path $sumFile) {
+        foreach ($line in (Get-Content $sumFile -Encoding UTF8)) {
+            if ($line -match "^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$") {
+                $exp = $Matches[1].ToLower(); $rel = $Matches[2].Trim()
+                $fp = Join-Path $payloadDir ($rel -replace "/", "\")
+                if (-not (Test-Path $fp)) { Fail ("payload 清单文件缺失: " + $rel + "（请重新解压工具包）") }
+                $h = Sha256 $fp
+                if ($h -ne $exp) { Fail ("payload 校验失败: " + $rel + "（文件损坏，请重新解压工具包）") }
+            }
+        }
+        Ok "payload 清单校验通过"
     }
-} finally { $zip.Dispose() }
-foreach ($miss in @($want.Keys)) { Fail ("APK 中缺少资产: " + $miss) }
+    foreach ($a in @($want.Keys)) {
+        $cands = @(
+            (Join-Path $payloadDir ($a -replace "/", "\")),
+            (Join-Path $payloadDir (Split-Path $a -Leaf))
+        )
+        foreach ($cand in $cands) {
+            if (Test-Path $cand) {
+                $outPath = Join-Path $extract ($a -replace "/", "\")
+                $parent = Split-Path $outPath -Parent
+                if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+                Copy-Item $cand $outPath -Force
+                $want.Remove($a)
+                break
+            }
+        }
+    }
+    if ($want.Count -gt 0) { Log ("payload 未包含: " + (@($want.Keys) -join ", ") + "，尝试从 KozRoot301 APK 解包 ...") }
+}
+
+# 3b) 回退：从 KozRoot301 APK 解包剩余资产（例如 payload 未带的其它管理器）
+if ($want.Count -gt 0) {
+    if ($ApkPath -eq "") {
+        foreach ($dir in @((Join-Path $ScriptDir "apk"), $ScriptDir, (Join-Path $env:USERPROFILE "Downloads"))) {
+            if (-not (Test-Path $dir)) { continue }
+            $c = @(Get-ChildItem -Path $dir -Filter "KozRoot301-*.apk" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+            if ($c.Count -gt 0) { $ApkPath = $c[0].FullName; break }
+        }
+    }
+    if (-not $ApkPath -or -not (Test-Path $ApkPath)) {
+        Fail ("缺少载荷: " + (@($want.Keys) -join ", ") + "；精简包只带官方 KernelSU 管理器，如需其他管理器请用 -ApkPath 指定 KozRoot301 APK")
+    }
+    Log ("使用 APK 解包: " + $ApkPath)
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ApkPath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            $key = $entry.FullName
+            if ($key.StartsWith("assets/")) { $key = $key.Substring(7) }
+            if (-not $want.ContainsKey($key)) { continue }
+            $outPath = Join-Path $extract ($key -replace "/", "\")
+            $parent = Split-Path $outPath -Parent
+            if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)
+            $want.Remove($key)
+        }
+    } finally { $zip.Dispose() }
+}
+foreach ($miss in @($want.Keys)) { Fail ("缺少资产: " + $miss) }
 $kozchain = Join-Path $extract "cve99491\kozchain"
 $mgrApk   = Join-Path $extract ("managers\" + $mgr.Apk)
 $kozSize = (Get-Item $kozchain).Length

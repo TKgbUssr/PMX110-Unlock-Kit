@@ -262,59 +262,99 @@ Log "等待系统完全开机就绪（boot_completed + bootanim stopped + 负载
 if (-not (Wait-BootReady 300)) { Fail "等待开机就绪超时（请确认手机已停在桌面/无优化）" }
 Ok "系统已就绪"
 
-# ---------- 2. 找 APK ----------
-if ($ApkPath -eq "") {
-    foreach ($dir in @((Join-Path $ScriptDir "apk"), $ScriptDir, (Join-Path $env:USERPROFILE "Downloads"))) {
-        if (-not (Test-Path $dir)) { continue }
-        $c = @(Get-ChildItem -Path $dir -Filter "*KozRoot-v1.99.6.5*.apk" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-        if ($c.Count -gt 0) { $ApkPath = $c[0].FullName; break }
-    }
+# ---------- 2. 载荷来源（payload 优先；缺失时回退 APK） ----------
+$mgr = $MGREGS[$Manager]
+$koAsset = Variant-Asset $mgr.Ko $sfx
+$want = @{}
+foreach ($a in @("98/veil", $coreAsset, "98/exec_helper", "98/root_stage_m6.sh", "98/repair_worker.sh", "98/koz_loader",
+                 ("exploit_direct" + $sfx), $koAsset, $mgr.Ksud, $mgr.Manager, $mgr.Stage)) {
+    if ($a -ne "") { $want[$a] = $true }
 }
-if (-not $ApkPath -or -not (Test-Path $ApkPath)) { Fail "找不到 KozRoot v1.99.6.5 APK（用 -ApkPath 指定）" }
-Log ("使用 APK: " + $ApkPath)
+if ($mgr.Init) { $want[$mgr.Init] = $true }
 
-# ---------- 3. 解包 + 校验 ----------
 $extract = Join-Path $WorkDir "assets"
 if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $extract | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$mgr = $MGREGS[$Manager]
-$koAsset = Variant-Asset $mgr.Ko $sfx
 
-$zip = [System.IO.Compression.ZipFile]::OpenRead($ApkPath)
-try {
-    $want = @{}
-    foreach ($a in @("98/veil", $coreAsset, "98/exec_helper", "98/root_stage_m6.sh", "98/repair_worker.sh", "98/koz_loader",
-                     ("exploit_direct" + $sfx), $koAsset, $mgr.Ksud, $mgr.Manager, $mgr.Stage)) {
-        if ($a -ne "") { $want[$a] = $true }
+# 3a) 随包载荷（payload 目录 + SHA256SUMS 清单校验）
+$payloadDir = Join-Path $ScriptDir "payload"
+if (Test-Path $payloadDir) {
+    $sumFile = Join-Path $payloadDir "SHA256SUMS.txt"
+    if (Test-Path $sumFile) {
+        foreach ($line in (Get-Content $sumFile -Encoding UTF8)) {
+            if ($line -match "^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$") {
+                $exp = $Matches[1].ToLower(); $rel = $Matches[2].Trim()
+                $fp = Join-Path $payloadDir ($rel -replace "/", "\")
+                if (-not (Test-Path $fp)) { Fail ("payload 清单文件缺失: " + $rel + "（请重新解压工具包）") }
+                $h = Sha256 $fp
+                if ($h -ne $exp) { Fail ("payload 校验失败: " + $rel + "（文件损坏，请重新解压工具包）") }
+            }
+        }
+        Ok "payload 清单校验通过"
     }
-    if ($mgr.Init) { $want[$mgr.Init] = $true }
-    foreach ($entry in $zip.Entries) {
-        $keyName = $entry.FullName
-        if ($keyName.StartsWith("assets/")) { $keyName = $keyName.Substring(7) }
-        if (-not $want.ContainsKey($keyName)) { continue }
-        $outPath = Join-Path $extract ($keyName -replace "/", "\")
-        $parent = Split-Path $outPath -Parent
-        if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)
-        $want.Remove($keyName)
+    foreach ($a in @($want.Keys)) {
+        $cands = @(
+            (Join-Path $payloadDir ($a -replace "/", "\")),
+            (Join-Path $payloadDir ("managers\" + (Split-Path $a -Leaf)))
+        )
+        foreach ($cand in $cands) {
+            if (Test-Path $cand) {
+                $outPath = Join-Path $extract ($a -replace "/", "\")
+                $parent = Split-Path $outPath -Parent
+                if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+                Copy-Item $cand $outPath -Force
+                $want.Remove($a)
+                break
+            }
+        }
     }
-    $mgrApkLocal = Join-Path $extract ($mgr.Manager -replace "/", "\")
-    if (Test-Path $mgrApkLocal) {
-        $mz = [System.IO.Compression.ZipFile]::OpenRead($mgrApkLocal)
-        try {
-            $e = $mz.Entries | Where-Object { $_.FullName -eq "lib/arm64-v8a/libadbroot.so" } | Select-Object -First 1
-            if ($e) {
-                $dd = Join-Path $extract "extra"
-                if (-not (Test-Path $dd)) { New-Item -ItemType Directory -Force -Path $dd | Out-Null }
-                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $dd "libadbroot.so"), $true)
-                Ok "已提取 libadbroot.so"
-            } else { Warn "管理器 APK 无 libadbroot.so（跳过）" }
-        } finally { $mz.Dispose() }
-    }
-} finally { $zip.Dispose() }
+    if ($want.Count -gt 0) { Log ("payload 未包含: " + (@($want.Keys) -join ", ") + "，尝试从 KozRoot APK 解包 ...") }
+}
 
-foreach ($miss in @($want.Keys)) { Fail ("APK 中缺少资产: " + $miss) }
+# 3b) 回退：从 KozRoot APK 解包剩余资产（例如 payload 未带的其它管理器）
+if ($want.Count -gt 0) {
+    if ($ApkPath -eq "") {
+        foreach ($dir in @((Join-Path $ScriptDir "apk"), $ScriptDir, (Join-Path $env:USERPROFILE "Downloads"))) {
+            if (-not (Test-Path $dir)) { continue }
+            $c = @(Get-ChildItem -Path $dir -Filter "*KozRoot-v1.99.6.5*.apk" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+            if ($c.Count -gt 0) { $ApkPath = $c[0].FullName; break }
+        }
+    }
+    if (-not $ApkPath -or -not (Test-Path $ApkPath)) {
+        Fail ("缺少载荷: " + (@($want.Keys) -join ", ") + "；精简包只带官方 KernelSU 管理器，如需其他管理器请用 -ApkPath 指定 KozRoot APK")
+    }
+    Log ("使用 APK 解包: " + $ApkPath)
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ApkPath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            $keyName = $entry.FullName
+            if ($keyName.StartsWith("assets/")) { $keyName = $keyName.Substring(7) }
+            if (-not $want.ContainsKey($keyName)) { continue }
+            $outPath = Join-Path $extract ($keyName -replace "/", "\")
+            $parent = Split-Path $outPath -Parent
+            if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)
+            $want.Remove($keyName)
+        }
+    } finally { $zip.Dispose() }
+}
+foreach ($miss in @($want.Keys)) { Fail ("缺少资产: " + $miss) }
+
+# libadbroot 从管理器 APK 提取（98260 链路需要）
+$mgrApkLocal = Join-Path $extract ($mgr.Manager -replace "/", "\")
+if (Test-Path $mgrApkLocal) {
+    $mz = [System.IO.Compression.ZipFile]::OpenRead($mgrApkLocal)
+    try {
+        $e = $mz.Entries | Where-Object { $_.FullName -eq "lib/arm64-v8a/libadbroot.so" } | Select-Object -First 1
+        if ($e) {
+            $dd = Join-Path $extract "extra"
+            if (-not (Test-Path $dd)) { New-Item -ItemType Directory -Force -Path $dd | Out-Null }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $dd "libadbroot.so"), $true)
+            Ok "已提取 libadbroot.so"
+        } else { Warn "管理器 APK 无 libadbroot.so（跳过）" }
+    } finally { $mz.Dispose() }
+}
 
 function CheckHash([string]$rel, [string]$expect, [string]$label) {
     $p = Join-Path $extract ($rel -replace "/", "\")

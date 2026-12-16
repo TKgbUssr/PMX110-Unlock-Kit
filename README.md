@@ -1,4 +1,4 @@
-# PMX110-Unlock-Kit
+﻿# PMX110-Unlock-Kit
 
 OPPO Find X10 Pro Max（PMX110 / OP659FL1 / MT6995）bootloader 解锁与回锁工具。
 
@@ -38,7 +38,7 @@ build/                         rpmb_test、FFA key 提取模块、SWP/SECR 写�
 docs/                          原理、流程与记录文档
 ```
 
-APK（KozRoot 载荷）与 platform-tools 体积超过 GitHub 单文件限制，放在 Release 的完整包内；本仓库中的脚本会从 APK 解包载荷，不安装 App。
+> v1.3 精简版：完整包（Release 附件）只带从 KozRoot APK 解出的 `payload/` 载荷（约 39MB），不再附带整包 APK。`payload/SHA256SUMS.txt` 会在运行时自动校验；精简包默认只带官方 KernelSU 管理器，如需其它管理器可用 `-ApkPath` 指向 KozRoot APK 回退解包。
 
 ## 快速开始
 
@@ -66,6 +66,7 @@ APK（KozRoot 载荷）与 platform-tools 体积超过 GitHub 单文件限制，
 
 '## 更新记录
 
+- **v1.3**：载荷精简（移除整包 APK，包体约 54MB）；`payload/SHA256SUMS.txt` 自动校验；`-ApkPath` 回退支持其它管理器；旧内核链同样等待开机稳定；回锁确认改为完整中文声明句（自行恢复原版镜像/还原修补状态）。
 - **v1.2.1**：修复旧内核自动注入 root 时向 `pcroot_chain` 误传 `-MaxStage chain` 导致参数校验失败；旧内核自动传 `-MaxStage all`，301 传 `-MaxStage chain`；`pcroot_chain` 兼容 `chain`（等价 `all`）；自动识别内核失败时用固件版本兜底；注入前等待系统稳定（含旧内核链），注入失败/panic 重启后自动等待重连并重试一次；回锁确认改为完整中文声明句（自行恢复原版镜像/还原修补状态），不做镜像校验；清理旧 App 流程残留代码与参数。
 - **v1.2**：17.0.2.301 完整解锁/回锁实测通过；去掉 KozRoot App 依赖；oracle 自动注入 root；修复 SEJ 日志前导 0 解析；adb 封装改为 ProcessStartInfo。
 
