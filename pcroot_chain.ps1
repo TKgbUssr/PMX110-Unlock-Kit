@@ -28,7 +28,7 @@
 .PARAMETER MaxStage
     payload：只推送载荷并安装管理器
     slide  ：额外做 veil 探针
-    all    ：完整执行（默认）
+    all    ：完整执行（默认）；chain 同 all（兼容旧名）
 .PARAMETER Manager
     ksunext|ksu|sukisu|fina|baka（默认 ksu 官方 KernelSU）
 #>
@@ -39,7 +39,7 @@ param(
     [string]$ApkPath = "",
     [ValidateSet("ksunext","ksu","sukisu","fina","baka")]
     [string]$Manager = "ksu",
-    [ValidateSet("payload","slide","all")]
+    [ValidateSet("payload","slide","chain","all")]
     [string]$MaxStage = "all",
     [switch]$SkipManagerInstall,
     [int]$SlideTimeoutSec = 40,
