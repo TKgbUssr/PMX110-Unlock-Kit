@@ -259,7 +259,8 @@ function Show-RootHelp {
     if ($k -match "g5489049a8442|ab16881216") { $pcScript = "pcroot301_chain.bat" }
     Write-Host ""
     Write-Host "【需要临时 Root】本工具不使用 KozRoot App，请用 PC 脚本注入（无需安装任何 App/无线配对）：" -ForegroundColor Yellow
-    Write-Host ("    " + $pcScript + " -Serial <你的序列号> -MaxStage chain") -ForegroundColor Cyan
+    $pcArg = if ($pcScript -eq "pcroot301_chain.bat") { "-MaxStage chain" } else { "-MaxStage all" }
+    Write-Host ("    " + $pcScript + " -Serial <你的序列号> " + $pcArg) -ForegroundColor Cyan
     Write-Host "   - 17.0.1.x 内核用 pcroot_chain.bat；17.0.2.301 内核用 pcroot301_chain.bat"
     Write-Host "   - 脚本会自动等系统完全开机再执行（约 1-2 分钟）"
     Write-Host "   - 跑完后若 shell 仍无 root：打开 KernelSU 管理器，把 ADB Root 开关「先关、再打开」一次"
@@ -272,11 +273,20 @@ function Ensure-RootAuto([string]$kernel) {
     if ($ok) { return $true }
     if ($NoAutoRoot) { return $false }
     $pcName = "pcroot_chain.ps1"
-    if ($kernel -match "g5489049a8442|ab16881216") { $pcName = "pcroot301_chain.ps1" }
+    $k = $kernel
+    if (-not $k) {
+        for ($i = 0; $i -lt 5 -and -not $k; $i++) { try { $k = (AdbShell "uname -r").Trim() } catch { }; if (-not $k) { Start-Sleep -Seconds 2 } }
+    }
+    $b = ""
+    try { $b = (AdbShell "getprop ro.build.display.id").Trim() } catch { }
+    if (($k -match "g5489049a8442|ab16881216") -or ($b -match "17\.0\.2\.301")) { $pcName = "pcroot301_chain.ps1" }
+    Log ("内核识别: " + $k + " / 固件: " + $b + " → " + $pcName)
     $pcPath = Join-Path $ScriptDir $pcName
     if (-not (Test-Path $pcPath)) { Warn ("未找到 " + $pcName + "，无法自动注入 root"); return $false }
     Log ("未检测到 root，自动调用 PC 注入脚本: " + $pcName + "（不需要 KozRoot App）")
-    $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $pcPath, "-MaxStage", "chain")
+    $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $pcPath)
+    if ($pcName -eq "pcroot301_chain.ps1") { $childArgs += @("-MaxStage", "chain") }
+    else { $childArgs += @("-MaxStage", "all") }
     if ($Serial -ne "") { $childArgs += @("-Serial", $Serial) }
     if ($Adb -ne "adb") { $childArgs += @("-Adb", $Adb) }
     & powershell @childArgs 2>&1 | ForEach-Object { Write-Host ("    " + $_) }
@@ -498,7 +508,7 @@ function Phase-Prep {
         Ok "已获得临时 root"
     } else {
         Show-RootHelp
-        if (-not (Assert-Root $WaitRootSec)) { Fail "缺少 root：请运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> -MaxStage chain 注入后重试" }
+        if (-not (Assert-Root $WaitRootSec)) { Fail "缺少 root：请运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> 注入后重试" }
     }
 
     foreach ($t in @(
