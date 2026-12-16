@@ -1,7 +1,7 @@
 ﻿========================================================================
   PMX110 Bootloader 解锁工具箱（PMX110-Unlock-Kit）
   支持机型：OPPO Find X10 Pro Max / PMX110 / MT6995 / ColorOS 17
-  工具箱版本：v1.2（2026-12-08）
+  工具箱版本：v1.2.1（2026-12-11）
   支持系统版本（均已在 PMX110 真机实测通过）：
     * 完整解锁 + 回锁：ColorOS 17.0.1.204、ColorOS 17.0.2.301
     * PC 临时 Root：17.0.1.x（ab16353812 / ab15926176）、17.0.2.301（ab16881216）
@@ -128,6 +128,10 @@
  - 如果你想改用系统里的 adb：删除或改名 platform-tools 目录，或用参数 -Adb 指定 adb 路径。
 
 【更新记录】
+ v1.2.1（2026-12-11）
+  - 修复：旧内核自动注入 root 时向 pcroot_chain 误传 -MaxStage chain 导致参数校验报错；
+    现在旧内核自动传 -MaxStage all，301 传 chain；pcroot_chain 也兼容 chain（等价 all）；
+  - 修复后旧内核（17.0.1.x）的解锁/回锁自动注入可正常执行。
  v1.2（2026-12-08）
   - 完整解锁 + 回锁在 ColorOS 17.0.2.301 上真机实测通过（PMX110）；
   - 去掉 KozRoot App 依赖：解锁脚本自动调用 pcroot_chain/pcroot301_chain 注入 root；
