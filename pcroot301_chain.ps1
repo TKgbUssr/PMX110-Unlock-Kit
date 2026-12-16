@@ -129,7 +129,20 @@ function Wait-BootReady([int]$sec = 300) {
         if (-not (Wait-Device 10)) { continue }
         $bc = (Sh "getprop sys.boot_completed").Trim()
         $anim = (Sh "getprop init.svc.bootanim").Trim()
-        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) { Start-Sleep -Seconds 5; return $true }
+        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) {
+            Start-Sleep -Seconds 8
+            # 等开机优化/后台任务负载降下来，降低 kozchain 竞态 panic 概率
+            for ($i = 0; $i -lt 12; $i++) {
+                $load = ""
+                try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
+                $v = 0.0
+                if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
+                if ($load -ne "" -and $v -lt 8.0) { break }
+                Start-Sleep -Seconds 5
+            }
+            Start-Sleep -Seconds 5
+            return $true
+        }
         Start-Sleep -Seconds 10
     }
     return $false
