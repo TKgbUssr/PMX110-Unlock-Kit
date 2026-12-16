@@ -66,7 +66,7 @@ APK（KozRoot 载荷）与 platform-tools 体积超过 GitHub 单文件限制，
 
 '## 更新记录
 
-- **v1.2.1**：修复旧内核自动注入 root 时向 `pcroot_chain` 误传 `-MaxStage chain` 导致参数校验失败；旧内核自动传 `-MaxStage all`，301 传 `-MaxStage chain`；`pcroot_chain` 兼容 `chain`（等价 `all`）；自动识别内核失败时用固件版本兜底。
+- **v1.2.1**：修复旧内核自动注入 root 时向 `pcroot_chain` 误传 `-MaxStage chain` 导致参数校验失败；旧内核自动传 `-MaxStage all`，301 传 `-MaxStage chain`；`pcroot_chain` 兼容 `chain`（等价 `all`）；自动识别内核失败时用固件版本兜底；301 注入前等待系统负载下降，注入失败/panic 重启后自动等待重连并重试一次。
 - **v1.2**：17.0.2.301 完整解锁/回锁实测通过；去掉 KozRoot App 依赖；oracle 自动注入 root；修复 SEJ 日志前导 0 解析；adb 封装改为 ProcessStartInfo。
 
 ## 验证情况'
