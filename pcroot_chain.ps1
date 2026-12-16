@@ -110,6 +110,29 @@ function Wait-Device([int]$sec = 30) {
     }
     return $false
 }
+function Wait-BootReady([int]$sec = 300) {
+    $deadline = (Get-Date).AddSeconds($sec)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Wait-Device 10)) { continue }
+        $bc = (Sh "getprop sys.boot_completed").Trim()
+        $anim = (Sh "getprop init.svc.bootanim").Trim()
+        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) {
+            Start-Sleep -Seconds 8
+            for ($i = 0; $i -lt 12; $i++) {
+                $load = ""
+                try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
+                $v = 0.0
+                if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
+                if ($load -ne "" -and $v -lt 8.0) { break }
+                Start-Sleep -Seconds 5
+            }
+            Start-Sleep -Seconds 5
+            return $true
+        }
+        Start-Sleep -Seconds 10
+    }
+    return $false
+}
 function Push([string]$local, [string]$remote) {
     if (-not (Test-Path $local)) { Fail ("本地文件不存在: " + $local) }
     $localSize = (Get-Item $local).Length
@@ -235,6 +258,9 @@ if ($kernel -match "gf957accaf563|ab15926176") {
     Fail ("该内核不在本链路支持范围（" + $kernel + "）。17.0.2.301 新内核请用 KozRoot301。")
 }
 Log ("内核判定: " + $targetName + "（资产后缀 '" + $sfx + "'）")
+Log "等待系统完全开机就绪（boot_completed + bootanim stopped + 负载下降）..."
+if (-not (Wait-BootReady 300)) { Fail "等待开机就绪超时（请确认手机已停在桌面/无优化）" }
+Ok "系统已就绪"
 
 # ---------- 2. 找 APK ----------
 if ($ApkPath -eq "") {
