@@ -123,6 +123,11 @@ function Push([string]$local, [string]$remote) {
     Fail ("adb push 反复失败: " + $local + " -> " + $remote)
 }
 
+function Sha256([string]$path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $fs = [System.IO.File]::OpenRead($path); $h = $sha.ComputeHash($fs) } finally { if ($fs) { $fs.Dispose() }; $sha.Dispose() }
+    return ((($h | ForEach-Object { $_.ToString("x2") }) -join ""))
+}
 function Wait-BootReady([int]$sec = 300) {
     $deadline = (Get-Date).AddSeconds($sec)
     while ((Get-Date) -lt $deadline) {
