@@ -141,7 +141,8 @@
   - 仍支持 -ApkPath：如需 payload 未带的其它管理器，可从 KozRoot APK 回退解包；
   - 旧内核链（pcroot_chain）同样加入"等开机稳定"（boot_completed + 负载下降）后执行；
   - 回锁前要求输入完整中文声明句（自行恢复原版镜像/还原修补状态），不做镜像校验；
-  - 清理旧 App 流程残留函数/参数。
+  - 清理旧 App 流程残留函数/参数；
+  - 修复 pcroot301 缺少 Sha256 函数导致 payload 阶段报错（已真机复测 payload 通过）。
  v1.2.1（2026-12-11）
   - 修复：旧内核自动注入 root 时向 pcroot_chain 误传 -MaxStage chain 导致参数校验报错；
     现在旧内核自动传 -MaxStage all，301 传 chain；pcroot_chain 也兼容 chain（等价 all）；
