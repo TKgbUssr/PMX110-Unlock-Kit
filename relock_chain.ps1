@@ -201,11 +201,17 @@ function Ensure-RootAuto {
     $k = ""
     try { $k = (AdbShell "uname -r").Trim() } catch { }
     $pcName = "pcroot_chain.ps1"
-    if ($k -match "g5489049a8442|ab16881216") { $pcName = "pcroot301_chain.ps1" }
+    if (-not $k) { for ($i = 0; $i -lt 5 -and -not $k; $i++) { try { $k = (AdbShell "uname -r").Trim() } catch { }; if (-not $k) { Start-Sleep -Seconds 2 } } }
+    $b = ""
+    try { $b = (AdbShell "getprop ro.build.display.id").Trim() } catch { }
+    if (($k -match "g5489049a8442|ab16881216") -or ($b -match "17\.0\.2\.301")) { $pcName = "pcroot301_chain.ps1" }
+    Log ("内核识别: " + $k + " / 固件: " + $b + " → " + $pcName)
     $pcPath = Join-Path $ScriptDir $pcName
     if (-not (Test-Path $pcPath)) { Warn ("未找到 " + $pcName + "，无法自动注入 root"); return $false }
     Log ("未检测到 root，自动调用 PC 注入脚本: " + $pcName + "（不需要 KozRoot App）")
-    $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $pcPath, "-MaxStage", "chain")
+    $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $pcPath)
+    if ($pcName -eq "pcroot301_chain.ps1") { $childArgs += @("-MaxStage", "chain") }
+    else { $childArgs += @("-MaxStage", "all") }
     if ($Serial -ne "") { $childArgs += @("-Serial", $Serial) }
     if ($Adb -ne "adb") { $childArgs += @("-Adb", $Adb) }
     & powershell @childArgs 2>&1 | ForEach-Object { Write-Host ("    " + $_) }
@@ -309,7 +315,7 @@ function Phase-Prep {
     $prop = Get-Prop "ro.build.display.id"
     Log ("设备: " + $prop + "  flash.locked=" + (Get-Prop "ro.boot.flash.locked") + "  verifiedbootstate=" + (Get-Prop "ro.boot.verifiedbootstate"))
     if ($prop -notmatch "17\.0\.(1\.204|2\.301)") { Warn ("固件不是 17.0.1.204 / 17.0.2.301（当前: " + $prop + "），模块/偏移可能不匹配，请确认") }
-    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> -MaxStage chain 注入临时 root（或 KozRoot App），再重新运行本脚本" }
+    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "回锁需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> 注入临时 root（或 KozRoot App），再重新运行本脚本" }
 
     $null = Ensure-Pushed (Join-Path $BuildDir "rpmb_test.exe") "/data/local/tmp/rpmb_test"
     $null = AdbShell "chmod 755 /data/local/tmp/rpmb_test"
@@ -378,7 +384,7 @@ rmmod ffa_v10_frag_oob 2>/dev/null
 # ---------- Phase B ----------
 function Phase-Backup {
     Log "Phase B: 备份当前（解锁态）seccfg / region1 / boot-info"
-    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "备份需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> -MaxStage chain 注入临时 root" }
+    if (-not (Ensure-RootAuto) -and -not (Assert-Root $WaitRootSec)) { Fail "备份需要 root：请先运行 pcroot_chain.bat / pcroot301_chain.bat -Serial <序列号> 注入临时 root" }
     $key = Get-StateVal "RpmbKey" ""
     if (-not $key) { Fail "缺少 RPMB key" }
 
