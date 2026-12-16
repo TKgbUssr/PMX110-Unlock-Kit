@@ -232,7 +232,7 @@ $null = Sh ("touch " + $D + "/auto_armed 2>/dev/null; true")
 Ok "载荷与标记已就绪"
 
 if ($MaxStage -eq "payload") {
-    Warn "MaxStage=payload：未执行 kozchain chain（301 链路尚未真机实测）。确认要执行请加 -MaxStage chain"
+    Warn "MaxStage=payload：只做了载荷准备，未执行 kozchain chain。确认要执行请加 -MaxStage chain"
     return
 }
 
