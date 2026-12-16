@@ -131,7 +131,8 @@
  v1.2.1（2026-12-11）
   - 修复：旧内核自动注入 root 时向 pcroot_chain 误传 -MaxStage chain 导致参数校验报错；
     现在旧内核自动传 -MaxStage all，301 传 chain；pcroot_chain 也兼容 chain（等价 all）；
-  - 修复后旧内核（17.0.1.x）的解锁/回锁自动注入可正常执行。
+  - 修复后旧内核（17.0.1.x）的解锁/回锁自动注入可正常执行；
+  - 301 自动注入前等待系统负载下降（降低 kozchain 竞态 panic）；注入失败/设备 panic 重启后自动等待重连并重试一次。
  v1.2（2026-12-08）
   - 完整解锁 + 回锁在 ColorOS 17.0.2.301 上真机实测通过（PMX110）；
   - 去掉 KozRoot App 依赖：解锁脚本自动调用 pcroot_chain/pcroot301_chain 注入 root；
