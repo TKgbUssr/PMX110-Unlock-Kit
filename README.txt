@@ -36,9 +36,9 @@
     ufs_swp3_nover.ko                        UFS 写保护(SWP)配置模块
     ufs_rec3_nover.ko                        RPMB region1 自定义记录写入模块
     ufs_*_newkey.ko                          预置 key 版模块（-SkipModulePatch 时用）
-  apk\                                       Root 工具 APK（脚本按内核自动选择安装）
-    (旧内核支持）KozRoot-v1.99.6.5-1991chain-final.apk   旧内核用（kernel ab<16881216）
-    KozRoot301-v0.1.5d78.apk                             新内核用（17.0.2.301 系列，kernel ab>=16881216）
+  apk\                                       PC Root 载荷来源（仅解包取资源，不会被安装）
+    (旧内核支持）KozRoot-v1.99.6.5-1991chain-final.apk   98260 链载荷（kernel ab<16881216）
+    KozRoot301-v0.1.5d78.apk                             kozchain 链载荷（17.0.2.301 系列，kernel ab>=16881216）
   docs\                                      原理/流程/成功记录/分析文档
   logs\                                      运行日志目录（自动创建）
   dumps\                                     运行缓存/备份目录（自动创建）
@@ -62,12 +62,13 @@
  - 直接运行即可：脚本按设备序列号自动清理旧缓存、重新提取 RPMB key、
    重新做 SEJ hash（每台设备的 key/hash 都不同）。
  - 若想同一台机器从头重跑：unlock_chain.bat -ForceNewDevice
- - 同时连接多台设备时务必加 -Serial <序列号>（如 3B169H00MD900000）。
+ - 同时连接多台设备时务必加 -Serial <序列号>（序列号可用 adb devices 查看）。
 
 【回锁（恢复官方锁定）】
- - 先注入 root（KozRoot 或 pcroot_chain/pcroot301_chain，且 su 可用），然后直接运行：
+ - 直接运行即可：脚本会自动调用 pcroot_chain/pcroot301_chain 注入 root（无需 KozRoot App）；也可以先手动注入。
      relock_chain.bat -Serial <序列号>
- - 回锁会二次确认：提示后必须输入 yes 才会执行（回车/其他输入即取消）；-Yes 可跳过确认。
+ - 回锁前会要求完整输入一行中文确认语句（声明已自行恢复原版镜像/还原修补状态、格式化 data）；
+   本工具不做镜像校验，是否刷回原版由用户自行负责；-Yes 可跳过确认。
  - 无缓存也能跑：检测不到 RPMB key 时会自动加载 FFA 模块提取；
    找不到原始锁定 seccfg 头时会自动使用诱饵头，由设备启动时自行初始化合法锁定状态；
  - 可选参数：-RpmbKey <64hex> / -SourceHeader <512B锁定seccfg头> / -NoAutoExtractKey
@@ -80,8 +81,7 @@
   unlock_chain.bat -Phase backup        只做备份（region1/seccfg/misc/boot-info）
   unlock_chain.bat -Phase oracle        只做 SEJ 预言机
   unlock_chain.bat -Phase write         只写入三条解锁状态
-  unlock_chain.bat -ApkPath <路径>      指定 KozRoot APK
-  unlock_chain.bat -SkipApkInstall      不自动安装 KozRoot
+  unlock_chain.bat -NoAutoRoot          不自动注入 root（自行准备 root）
   unlock_chain.bat -RpmbKey <64hex>     直接提供 RPMB key
   unlock_chain.bat -SkipModulePatch     使用预置 *_newkey.ko 模块
   unlock_chain.bat -WaitRootSec <秒>    等待 root 超时时间（默认 1800）
@@ -91,17 +91,16 @@
   relock_chain.bat -Serial <序列号>     指定目标设备
 
 【内核检测 / Root 工具选择】
- - 脚本会读取 uname -r，解析内核 -ab<构建号>-4k：
-   * ab >= 16881216（17.0.2.301 系列新内核）→ 自动安装 KozRoot301-v0.1.5d78.apk（包名 com.koz301）
-   * 其他内核（如 ab16353812 / 17.0.1.204）→ 自动安装 旧内核版 KozRoot-v1.99.6.5（包名 com.KozOnekey）
- - 可用 -KernelOverride <内核字符串> 强制指定判定；-ApkPath 可强制指定要安装的 APK。
- - 安装时手机上若弹出「允许通过 USB 安装」确认框，请点允许；点了取消会导致安装失败。
- - PC 临时 Root 链路按内核精确选择：ab16353812/ab15926176 → pcroot_chain；ab16881216 → pcroot301_chain。
+ - 脚本读取 uname -r 解析 -ab<构建号>-4k，并自动选择 PC root 链：
+   * ab15926176 / ab16353812（17.0.1.x）→ pcroot_chain（复刻 KozRoot 98260 链路）
+   * ab16881216（17.0.2.301）→ pcroot301_chain（复刻 kozchain 链路）
+   * 内核不在以上范围：自动注入会失败并提示，不会误写状态。
+ - 两个 KozRoot APK 仅作为 PC 脚本的载荷来源（解包 veil/pc98260/kozchain/ksu 模块/ksud/管理器），不会被安装；
+   请勿手动安装它们来替代 PC 注入。
+ - 可用 -KernelOverride <内核字符串> 强制指定内核判定（调试用）。
 
 【前提与限制】
- - 解锁主流程在 17.0.1.204 上完整实测通过；17.0.2.301 上解锁所需的底层组件
-   （key 读取 / RPMB 读写 / seccfg·boot-info 读写 / ufs 模块加载）已验证可用，
-   但"完整解锁主流程"尚未在 301 上端到端重跑。
+ - 解锁与回锁主流程在 17.0.1.204、17.0.2.301 上均完整实测通过。
  - root 由脚本自动注入（纯 PC 流程，无需 KozRoot App）；KernelSU 管理器仅用于 root 配置。
  - 解锁后 Widevine 会降为 L3、Play Integrity 不通过；回锁可恢复。
  - 每次重启后 root 需重新注入。
@@ -132,7 +131,8 @@
   - 修复：旧内核自动注入 root 时向 pcroot_chain 误传 -MaxStage chain 导致参数校验报错；
     现在旧内核自动传 -MaxStage all，301 传 chain；pcroot_chain 也兼容 chain（等价 all）；
   - 修复后旧内核（17.0.1.x）的解锁/回锁自动注入可正常执行；
-  - 301 自动注入前等待系统负载下降（降低 kozchain 竞态 panic）；注入失败/设备 panic 重启后自动等待重连并重试一次。
+  - 301 自动注入前等待系统负载下降（降低 kozchain 竞态 panic）；注入失败/设备 panic 重启后自动等待重连并重试一次；
+  - 回锁确认由 yes 改为完整中文声明句（自行恢复原版镜像/还原修补状态），不做镜像校验、不拦未知版本。
  v1.2（2026-12-08）
   - 完整解锁 + 回锁在 ColorOS 17.0.2.301 上真机实测通过（PMX110）；
   - 去掉 KozRoot App 依赖：解锁脚本自动调用 pcroot_chain/pcroot301_chain 注入 root；
