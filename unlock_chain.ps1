@@ -24,18 +24,16 @@
       Phase E  verify  : 重启 → 等 Orange → 校验 flash.locked=0 / orange / unlocked
     说明：
       * 会先要求输入中文「确认解锁」；解锁会格式化 data，所有数据丢失，请先备份。
-      * 每个需要 root 的阶段，脚本会提示：KozRoot 临时 Root + KernelSU 切换 ADB Root。
+      * 每个需要 root 的阶段会自动调用 pcroot_chain / pcroot301_chain 注入临时 root（不使用 KozRoot App）。
       * 换设备时按序列号自动清理旧缓存，无需手动删 unlock_work。
 .PARAMETER Phase
     all|prep|backup|oracle|write|verify（默认 all）
 .PARAMETER RpmbKey
     可选：直接提供已提取的 RPMB region1 key（64 hex），跳过提取。
-.PARAMETER ApkPath
-    可选：指定 KozRoot APK 路径（默认自动在 Downloads 下找 *KozRoot*.apk）。
 .PARAMETER SkipModulePatch
     用预置的 ufs_swp3_newkey.ko / ufs_rec3_newkey.ko，跳过自动替换 key。
-.PARAMETER SkipApkInstall
-    跳过自动安装 KozRoot（自行保证已安装）。
+.PARAMETER NoAutoRoot
+    不自动调用 pcroot 脚本注入 root（需要你手动准备好 root）。
 .PARAMETER ForceNewDevice
     强制清理当前 unlock_work 缓存（用于同一台机器重新完整跑一遍）。
 .EXAMPLE
@@ -49,11 +47,8 @@ param(
     [ValidateSet("all","prep","backup","oracle","write","verify")]
     [string]$Phase = "all",
     [string]$RpmbKey = "",
-    [string]$ApkPath = "",
     [string]$KernelOverride = "",
     [switch]$SkipModulePatch,
-    [switch]$SkipApkInstall,
-    [switch]$InstallKozRootApp,
     [switch]$NoAutoRoot,
     [switch]$ForceNewDevice,
     [int]$WaitBootSec = 900,
@@ -361,35 +356,6 @@ function Resolve-RootTool([string]$kernel) {
     if ($apk -eq "") { $apk = Find-Apk "*KozRoot-v*.apk" "301" }
     return @{ Name = "KozRoot(旧内核)"; Package = "com.KozOnekey"; Apk = $apk; NewKernel = $false; Ab = $ab }
 }
-function Ensure-KozRoot {
-    $kernel = Get-KernelString
-    $tool = Resolve-RootTool $kernel
-    Log ("内核判定: " + $kernel + "  (ab构建号=" + $tool.Ab + ", 新内核=" + $tool.NewKernel + ")")
-    Log ("选用 Root 工具: " + $tool.Name + " (包名 " + $tool.Package + ")")
-    if ($SkipApkInstall) { Ok "已按 -SkipApkInstall 跳过自动安装"; return }
-    if (-not $InstallKozRootApp) {
-        Ok "默认不自动安装 KozRoot App（纯 PC root 流程）"
-        Log "  如想用 App 方式：加 -InstallKozRootApp 自动安装，或手动安装 apk\ 目录下的 APK"
-        return
-    }
-    if ((AdbShell ("pm list packages " + $tool.Package)) -match [regex]::Escape($tool.Package)) {
-        Ok ($tool.Name + " 已安装"); return
-    }
-    $apk = $ApkPath
-    if ($apk -eq "") { $apk = $tool.Apk }
-    if (-not $apk -or -not (Test-Path $apk)) { Warn ("未找到 " + $tool.Name + " APK（可用 -ApkPath 指定），请手动安装后继续"); return }
-    Log ("安装 " + $tool.Name + ": " + $apk)
-    $r = Adb-Exec @("install", "-r", "-d", "-g", $apk)
-    if (-not ($r.ok -or ($r.text -match "Success"))) {
-        $null = Adb-Exec @("shell", ("pm uninstall " + $tool.Package))
-        $r = Adb-Exec @("install", "-r", "-d", "-g", $apk)
-    }
-    if ($r.ok -or ($r.text -match "Success")) { Ok ($tool.Name + " 安装成功") } else {
-        Warn ($tool.Name + " 安装可能失败: " + $r.text)
-        Warn "如果手机屏幕上弹出了「允许通过 USB 安装」/安装确认界面，请点允许后重试（或手动安装 apk 目录下的 APK）"
-    }
-}
-
 # ---------- 杂项工具 ----------
 function Get-Sha256Hex([byte[]]$bytes) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -593,8 +559,10 @@ rmmod ffa_v10_frag_oob 2>/dev/null
 # ---------- Phase B ----------
 function Phase-Backup {
     Log "Phase B: 备份 region1 / seccfg / misc / boot-info"
-    Show-RootHelp
-    if (-not (Ensure-RootAuto (Get-KernelString)) -and -not (Assert-Root $WaitRootSec)) { Fail "备份需要 root" }
+    if (-not (Ensure-RootAuto (Get-KernelString))) {
+        Show-RootHelp
+        if (-not (Assert-Root $WaitRootSec)) { Fail "备份需要 root" }
+    }
     $key = Get-StateVal "RpmbKey" ""
     if (-not $key) { Fail "缺少 RPMB key，请先跑 Phase A" }
 
@@ -637,8 +605,10 @@ function Phase-Oracle {
     Log "Phase C: 诱饵 seccfg 获取合法 SEJ hash（每台设备自动重取）"
     $unlock = Join-Path $WorkDir "seccfg_unlock.bin"
     if ((Get-StateVal "SejCipher" "") -ne "" -and (Test-Path $unlock)) { Ok "已有 SEJ hash 缓存，跳过 Phase C"; return }
-    Show-RootHelp
-    if (-not (Ensure-RootAuto (Get-KernelString)) -and -not (Assert-Root $WaitRootSec)) { Fail "写诱饵 seccfg 需要 root" }
+    if (-not (Ensure-RootAuto (Get-KernelString))) {
+        Show-RootHelp
+        if (-not (Assert-Root $WaitRootSec)) { Fail "写诱饵 seccfg 需要 root" }
+    }
     $key = Get-StateVal "RpmbKey" ""
     if (-not $key) { Fail "缺少 RPMB key" }
 
@@ -685,7 +655,10 @@ sync
     Start-Sleep -Seconds 5
 
     Log "诱饵启动完成：自动注入 root 以读取 /proc/pl_lk ..."
-    $null = Ensure-RootAuto (Get-KernelString)
+    if (-not (Ensure-RootAuto (Get-KernelString))) {
+        Show-RootHelp
+        if (-not (Assert-Root $WaitRootSec)) { Fail "诱饵启动后需要 root 才能读取 /proc/pl_lk" }
+    }
     $logRemote = "/data/local/tmp/_pl_lk_oracle.log"
     $dumpSh = "#!/system/bin/sh`ncat /proc/pl_lk > /data/local/tmp/_pl_lk_oracle.log 2>/dev/null`nchmod 644 /data/local/tmp/_pl_lk_oracle.log 2>/dev/null`ntrue"
     $dumpOut = Su-Sh (Push-ShScript "dump_pl_lk.sh" $dumpSh)
@@ -727,8 +700,10 @@ function Phase-Write {
     if ((Get-StateVal "SeccfgUnlockSha" "") -ne "" -and (Get-StateVal "SeccfgUnlockSha" "") -ne $hdrSha) {
         Warn "seccfg_unlock.bin 哈希与缓存不一致"
     }
-    Show-RootHelp
-    if (-not (Ensure-RootAuto (Get-KernelString)) -and -not (Assert-Root $WaitRootSec)) { Fail "写状态需要 root（请用 KozRoot 注入并在 KernelSU 切换 ADB Root）" }
+    if (-not (Ensure-RootAuto (Get-KernelString))) {
+        Show-RootHelp
+        if (-not (Assert-Root $WaitRootSec)) { Fail "写状态需要 root（请运行 pcroot_chain.bat / pcroot301_chain.bat 注入后重试）" }
+    }
 
     Log "D1: 清 UFS SWP"
     $out = Load-Module "/data/local/tmp/ufs_swp3_nover.ko" "p3:"
@@ -839,8 +814,6 @@ try {
             Phase-Prep
             Phase-Backup
             Phase-Oracle
-            Show-RootHelp
-            if (-not (Ensure-RootAuto (Get-KernelString)) -and -not (Assert-Root $WaitRootSec)) { Fail "写状态需要 root（请重新用 KozRoot 注入，并在 KernelSU 切换 ADB Root）" }
             Phase-Write
             $null = Phase-Verify
         }
