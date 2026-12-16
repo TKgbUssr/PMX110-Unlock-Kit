@@ -214,8 +214,16 @@ function Ensure-RootAuto {
     else { $childArgs += @("-MaxStage", "all") }
     if ($Serial -ne "") { $childArgs += @("-Serial", $Serial) }
     if ($Adb -ne "adb") { $childArgs += @("-Adb", $Adb) }
-    & powershell @childArgs 2>&1 | ForEach-Object { Write-Host ("    " + $_) }
-    return (Check-Root)
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if ($attempt -gt 1) {
+            Warn "PC 注入未成功（可能发生 panic 重启）；等待设备重连并稳定后自动重试一次 ..."
+            $null = Wait-AdbDevice 240
+            Start-Sleep -Seconds 25
+        }
+        & powershell @childArgs 2>&1 | ForEach-Object { Write-Host ("    " + $_) }
+        if (Check-Root) { return $true }
+    }
+    return $false
 }
 function Get-Sha256Hex([byte[]]$bytes) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
