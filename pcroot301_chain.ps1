@@ -129,28 +129,30 @@ function Sha256([string]$path) {
     return ((($h | ForEach-Object { $_.ToString("x2") }) -join ""))
 }
 function Wait-BootReady([int]$sec = 300) {
+    # 轻量等待：boot_completed=1 + bootanim stopped，仅再等 3s（负载等待放到执行漏洞前）
     $deadline = (Get-Date).AddSeconds($sec)
     while ((Get-Date) -lt $deadline) {
         if (-not (Wait-Device 10)) { continue }
         $bc = (Sh "getprop sys.boot_completed").Trim()
         $anim = (Sh "getprop init.svc.bootanim").Trim()
-        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) {
-            Start-Sleep -Seconds 8
-            # 等开机优化/后台任务负载降下来，降低 kozchain 竞态 panic 概率
-            for ($i = 0; $i -lt 12; $i++) {
-                $load = ""
-                try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
-                $v = 0.0
-                if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
-                if ($load -ne "" -and $v -lt 8.0) { break }
-                Start-Sleep -Seconds 5
-            }
-            Start-Sleep -Seconds 5
-            return $true
-        }
-        Start-Sleep -Seconds 10
+        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) { Start-Sleep -Seconds 3; return $true }
+        Start-Sleep -Seconds 5
     }
     return $false
+}
+function Wait-SystemSettle([int]$maxLoadWaitSec = 20) {
+    # 执行漏洞前的稳定等待：固定 10s + 等 1 分钟负载 < 12（最多再等 20s）+ 2s
+    Start-Sleep -Seconds 10
+    $deadline = (Get-Date).AddSeconds($maxLoadWaitSec)
+    while ((Get-Date) -lt $deadline) {
+        $load = ""
+        try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
+        $v = 0.0
+        if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
+        if ($load -ne "" -and $v -lt 12.0) { break }
+        Start-Sleep -Seconds 5
+    }
+    Start-Sleep -Seconds 2
 }
 
 # ---------- 管理器映射 ----------
@@ -181,7 +183,7 @@ if ($kernel -notmatch "g5489049a8442|ab16881216") {
     Fail ("当前内核不是 301 新内核（" + $kernel + "）。请用 pcroot_chain.ps1（支持 ab16353812/ab15926176）或先升级到 17.0.2.301。")
 }
 Ok "内核匹配 301 新内核"
-Log "等待系统完全开机就绪（boot_completed + bootanim stopped）..."
+Log "等待系统开机就绪（boot_completed + bootanim stopped，轻量等待）..."
 if (-not (Wait-BootReady 300)) { Fail "等待开机就绪超时（请确认手机已停在桌面/无优化）" }
 Ok "系统已就绪"
 
@@ -300,6 +302,10 @@ foreach ($p in $mgr.Pkgs) {
 }
 if ($installedPkg -ne "") { Ok ("管理器已安装: " + $installedPkg) } else { Warn "未检测到管理器包（继续，kozchain 会自行探测）" }
 $null = Sh ("printf '%s' '" + ($(if ($installedPkg) { $installedPkg } else { $mgr.Pkgs[0] })) + "' > " + $D + "/manager_active 2>/dev/null; true")
+
+Log "执行 kozchain 前等待系统稳定（固定 10s + 负载 < 12，最多 20s）..."
+Wait-SystemSettle 20
+Ok "系统已稳定"
 
 # ---------- 6. 执行 kozchain chain ----------
 $mgrArg = $Manager
