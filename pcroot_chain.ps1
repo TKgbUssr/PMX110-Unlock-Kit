@@ -111,27 +111,30 @@ function Wait-Device([int]$sec = 30) {
     return $false
 }
 function Wait-BootReady([int]$sec = 300) {
+    # 轻量等待：boot_completed=1 + bootanim stopped，仅再等 3s（负载等待放到执行漏洞前）
     $deadline = (Get-Date).AddSeconds($sec)
     while ((Get-Date) -lt $deadline) {
         if (-not (Wait-Device 10)) { continue }
         $bc = (Sh "getprop sys.boot_completed").Trim()
         $anim = (Sh "getprop init.svc.bootanim").Trim()
-        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) {
-            Start-Sleep -Seconds 8
-            for ($i = 0; $i -lt 12; $i++) {
-                $load = ""
-                try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
-                $v = 0.0
-                if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
-                if ($load -ne "" -and $v -lt 8.0) { break }
-                Start-Sleep -Seconds 5
-            }
-            Start-Sleep -Seconds 5
-            return $true
-        }
-        Start-Sleep -Seconds 10
+        if ($bc -eq "1" -and ($anim -eq "stopped" -or $anim -eq "")) { Start-Sleep -Seconds 3; return $true }
+        Start-Sleep -Seconds 5
     }
     return $false
+}
+function Wait-SystemSettle([int]$maxLoadWaitSec = 20) {
+    # 执行漏洞前的稳定等待：固定 10s + 等 1 分钟负载 < 12（最多再等 20s）+ 2s
+    Start-Sleep -Seconds 10
+    $deadline = (Get-Date).AddSeconds($maxLoadWaitSec)
+    while ((Get-Date) -lt $deadline) {
+        $load = ""
+        try { $load = (Sh "cat /proc/loadavg 2>/dev/null").Trim() } catch { }
+        $v = 0.0
+        if ($load -match "^([0-9.]+)") { $v = [double]$Matches[1] }
+        if ($load -ne "" -and $v -lt 12.0) { break }
+        Start-Sleep -Seconds 5
+    }
+    Start-Sleep -Seconds 2
 }
 function Push([string]$local, [string]$remote) {
     if (-not (Test-Path $local)) { Fail ("本地文件不存在: " + $local) }
@@ -258,7 +261,7 @@ if ($kernel -match "gf957accaf563|ab15926176") {
     Fail ("该内核不在本链路支持范围（" + $kernel + "）。17.0.2.301 新内核请用 KozRoot301。")
 }
 Log ("内核判定: " + $targetName + "（资产后缀 '" + $sfx + "'）")
-Log "等待系统完全开机就绪（boot_completed + bootanim stopped + 负载下降）..."
+Log "等待系统开机就绪（boot_completed + bootanim stopped，轻量等待）..."
 if (-not (Wait-BootReady 300)) { Fail "等待开机就绪超时（请确认手机已停在桌面/无优化）" }
 Ok "系统已就绪"
 
@@ -505,6 +508,10 @@ $slideVal = [Convert]::ToInt64($m.Groups[1].Value, 16)
 if (($slideVal -eq 0) -or (($slideVal -band 0x1fffff) -ne 0) -or ($slideVal -gt 0x10000000000)) { Fail ("slide 不合理: " + $slideHex) }
 Ok ("slide = " + $slideHex)
 if ($MaxStage -eq "slide") { Ok "MaxStage=slide：探针通过，停止（未执行漏洞）"; return }
+
+Log "执行漏洞前等待系统稳定（固定 10s + 负载 < 12，最多 20s）..."
+Wait-SystemSettle 20
+Ok "系统已稳定"
 
 # ---------- 8. M4 ----------
 $common = " --timers 256 --hold-us 450 --hold-step 40 --groom 210 --reclaim-ms 15000"
